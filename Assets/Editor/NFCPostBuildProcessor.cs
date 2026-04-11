@@ -31,6 +31,10 @@ public static class NFCPostBuildProcessor
         proj.SetBuildProperty(mainTargetGuid,  "IPHONEOS_DEPLOYMENT_TARGET", "15.0");
         proj.SetBuildProperty(frameworkTarget, "IPHONEOS_DEPLOYMENT_TARGET", "15.0");
 
+        // Clear any manually-set provisioning profile to avoid conflict with Automatic signing
+        proj.SetBuildProperty(mainTargetGuid, "PROVISIONING_PROFILE", "");
+        proj.SetBuildProperty(mainTargetGuid, "PROVISIONING_PROFILE_SPECIFIER", "");
+
         proj.WriteToFile(pbxPath);
         Debug.Log("[NFC PostBuild] CoreNFC.framework added, deployment target 15.0");
 

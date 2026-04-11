@@ -214,20 +214,19 @@ API_AVAILABLE(ios(13.0))
                      info:(NSMutableDictionary*)info
                   session:(NFCTagReaderSession*)session {
     // Get system info first to know block count / block size
-    // iOS 14+: getSystemInfoWithRequestFlag (singular) with NFCISO15693SystemInfo object
     [tag getSystemInfoWithRequestFlag:(NFCISO15693RequestFlagHighDataRate | NFCISO15693RequestFlagAddress)
-                    completionHandler:^(NFCISO15693SystemInfo* _Nullable systemInfo, NSError* error) {
-        NSInteger blockCount = 0;
-        if (!error && systemInfo) {
-            blockCount = systemInfo.totalBlocks;
-            info[@"blockSize"]  = @(systemInfo.blockSize).stringValue;
-            info[@"blockCount"] = @(systemInfo.totalBlocks).stringValue;
-            info[@"dsfid"] = [NSString stringWithFormat:@"%02lX", (long)systemInfo.dsfid];
-            info[@"afi"]   = [NSString stringWithFormat:@"%02lX", (long)systemInfo.afi];
+                   completionHandler:^(NSInteger dsfid, NSInteger afi,
+                                       NSInteger blockSize, NSInteger blockCount,
+                                       NSInteger icReference, NSError* error) {
+        if (!error) {
+            info[@"blockSize"]  = @(blockSize + 1).stringValue;
+            info[@"blockCount"] = @(blockCount + 1).stringValue;
+            info[@"dsfid"] = [NSString stringWithFormat:@"%02lX", (long)dsfid];
+            info[@"afi"]   = [NSString stringWithFormat:@"%02lX", (long)afi];
         }
 
         // Read first 4 blocks (or fewer if less available)
-        NSInteger blocksToRead = MIN(4, blockCount);
+        NSInteger blocksToRead = MIN(4, blockCount + 1);
         NSMutableArray* blockData = [NSMutableArray array];
         __block NSInteger remaining = blocksToRead;
 

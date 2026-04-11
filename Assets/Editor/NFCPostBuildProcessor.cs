@@ -66,33 +66,29 @@ public static class NFCPostBuildProcessor
         plist.WriteToFile(plistPath);
 
         // ----------------------------------------------------------------
-        // 3. Entitlements — inject NFC key into whichever file Xcode uses
+        // 3. Entitlements — inject NFC key into the entitlements file
         // ----------------------------------------------------------------
-        // Re-read pbxproj to find the entitlements file already set by Xcode
-        proj.ReadFromFile(pbxPath);
+        // Look for an existing .entitlements file in the build folder
+        string entitlementsPath = FindEntitlementsFile(buildPath);
 
-        // GetBuildProperty returns the value across all configs for this target
-        string existingRelPath = proj.GetBuildProperty(mainTargetGuid,
-            "CODE_SIGN_ENTITLEMENTS");
-
-        string entitlementsPath;
-        if (!string.IsNullOrEmpty(existingRelPath))
+        if (entitlementsPath == null)
         {
-            // Use the file Xcode already manages
-            entitlementsPath = Path.Combine(buildPath, existingRelPath);
-            Debug.Log($"[NFC PostBuild] Using existing entitlements: {existingRelPath}");
-        }
-        else
-        {
-            // No entitlements file yet — create one and register it
+            // None found — create one in the standard Unity location
             string entitlementsFileName = "Unity-iPhone/Unity-iPhone.entitlements";
             entitlementsPath = Path.Combine(buildPath, entitlementsFileName);
             Directory.CreateDirectory(Path.GetDirectoryName(entitlementsPath));
+
+            // Register it in pbxproj
+            proj.ReadFromFile(pbxPath);
             proj.AddFile(entitlementsFileName, entitlementsFileName);
             proj.SetBuildProperty(mainTargetGuid,
                 "CODE_SIGN_ENTITLEMENTS", entitlementsFileName);
             proj.WriteToFile(pbxPath);
-            Debug.Log($"[NFC PostBuild] Created new entitlements: {entitlementsFileName}");
+            Debug.Log("[NFC PostBuild] Created new entitlements file");
+        }
+        else
+        {
+            Debug.Log("[NFC PostBuild] Found existing entitlements: " + entitlementsPath);
         }
 
         var entitlements = new PlistDocument();
@@ -118,6 +114,27 @@ public static class NFCPostBuildProcessor
 
         Debug.Log("[NFC PostBuild] Xcode project configured successfully.");
         Debug.Log("[NFC PostBuild] Remember to select your Team in Xcode Signing settings!");
+    }
+#else
+    // Search the build folder for any existing .entitlements file
+    private static string FindEntitlementsFile(string buildPath)
+    {
+        // Common locations Unity/Xcode puts entitlements files
+        string[] candidates = {
+            Path.Combine(buildPath, "Unity-iPhone", "Unity-iPhone.entitlements"),
+            Path.Combine(buildPath, "Unity-iPhone.entitlements"),
+        };
+        foreach (string path in candidates)
+        {
+            if (File.Exists(path)) return path;
+        }
+        // Fallback: recursive search for any .entitlements file
+        foreach (string path in Directory.GetFiles(buildPath, "*.entitlements",
+                                                    SearchOption.AllDirectories))
+        {
+            return path;
+        }
+        return null;
     }
 #else
     // Non-iOS stub so the file compiles on all platforms

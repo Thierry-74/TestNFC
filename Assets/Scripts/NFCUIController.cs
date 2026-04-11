@@ -68,9 +68,9 @@ public class NFCUIController : MonoBehaviour
     private void OnWriteClicked()
     {
         string input = valueInput != null ? valueInput.text.Trim() : "0";
-        if (!int.TryParse(input, out int value) || value < 0 || value > 54)
+        if (!int.TryParse(input, out int value) || value < 0 || value > 31)
         {
-            UpdateStatus("Valeur invalide (0-54)", Color.red);
+            UpdateStatus("Valeur invalide (0-31)", Color.red);
             return;
         }
         resultText.text = "";
@@ -126,8 +126,27 @@ public class NFCUIController : MonoBehaviour
         scanButton.interactable  = true;
         writeButton.interactable = true;
         stopButton.interactable  = false;
-        UpdateStatus($"Valeur {value} écrite avec succès !", Color.green);
-        resultText.text = $"<b>Valeur écrite :</b> <color=#00FF88>{value}</color>\n<size=22>Page 4, octet 0 du NTAG213</size>";
+
+        if (CardDeck.TryGet(value, out var card))
+        {
+            UpdateStatus("Écriture réussie !", Color.green);
+            resultText.text = $"<b>Écrit sur le tag :</b>\n" +
+                              $"<color={card.Color}><size=52><b>{card.Rank} {card.Symbol}</b></size>\n" +
+                              $"<size=28>{card.Suit}</size></color>\n" +
+                              $"<size=20><color=#888888>Index {value} — Page 4 NTAG213</color></size>";
+        }
+        else
+        {
+            UpdateStatus($"Index {value} écrit", Color.green);
+            resultText.text = $"<b>Index {value}</b> écrit sur le tag.";
+        }
+    }
+
+    // Clamp the input field to 0-31 on edit end
+    private void ClampValueInput(string input)
+    {
+        if (int.TryParse(input, out int v))
+            valueInput.text = Mathf.Clamp(v, 0, 31).ToString();
     }
 
     private void HandleError(string message)
@@ -174,7 +193,13 @@ public class NFCUIController : MonoBehaviour
         }
 
         if (tag.StoredValue >= 0)
-            sb.AppendLine($"\n<b>Valeur stockée :</b> <color=#00FF88><size=36>{tag.StoredValue}</size></color>");
+        {
+            sb.AppendLine($"\n<b>Index :</b> {tag.StoredValue}");
+            if (CardDeck.TryGet(tag.StoredValue, out var card))
+                sb.AppendLine($"<color={card.Color}><size=52><b>{card.Rank} {card.Symbol}</b></size>\n<size=28>{card.Suit}</size></color>");
+            else
+                sb.AppendLine($"<color=#FFAA00>Index hors tableau (0-31)</color>");
+        }
 
         if (!string.IsNullOrEmpty(tag.MemoryNote))
             sb.AppendLine($"\n<color=#FFAA00>{tag.MemoryNote}</color>");
@@ -309,6 +334,7 @@ public class NFCUIController : MonoBehaviour
         valueInput.contentType   = TMP_InputField.ContentType.IntegerNumber;
         valueInput.characterLimit = 2;
         valueInput.text = "0";
+        valueInput.onEndEdit.AddListener(ClampValueInput);
 
         var placeholder = new GameObject("Placeholder");
         placeholder.transform.SetParent(inputGo.transform, false);
@@ -330,7 +356,7 @@ public class NFCUIController : MonoBehaviour
         valueInput.textViewport = taRt;
         valueInput.textComponent = inputTmp;
 
-        var labelGo = CreateText(bg.transform, "WriteLabel", "Valeur (0-54) :",
+        var labelGo = CreateText(bg.transform, "WriteLabel", "Index carte (0-31) :",
             new Vector2(0.05f, 0.29f), new Vector2(0.50f, 0.35f), 24);
         labelGo.color = Color.grey;
 

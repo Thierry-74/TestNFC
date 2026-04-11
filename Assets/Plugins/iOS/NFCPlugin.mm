@@ -54,10 +54,11 @@ API_AVAILABLE(ios(13.0))
     }
 
     self.alertMessage = alertMessage;
+    // NFCPollingISO18092 (FeliCa) requires a separate entitlement
+    // (com.apple.developer.nfc.readersession.felica.systemcodes) — omitted to avoid error code 2
     NFCPollingOption pollingOptions =
         NFCPollingISO14443 |  // MiFare, ISO 7816
-        NFCPollingISO15693 |  // ISO 15693 (ICODE, etc.)
-        NFCPollingISO18092;   // FeliCa
+        NFCPollingISO15693;   // ISO 15693 (ICODE, SLIX...)
 
     self.session = [[NFCTagReaderSession alloc]
         initWithPollingOption:pollingOptions

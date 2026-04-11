@@ -71,18 +71,9 @@ public static class NFCPostBuildProcessor
         // Re-read pbxproj to find the entitlements file already set by Xcode
         proj.ReadFromFile(pbxPath);
 
-        // Xcode stores the path relative to the build root in CODE_SIGN_ENTITLEMENTS
-        string existingRelPath = proj.GetBuildPropertyForConfig(
-            proj.BuildConfigNames().GetEnumerator().Current ?? "Release",
-            mainTargetGuid, "CODE_SIGN_ENTITLEMENTS");
-
-        // Try all build configs to find the one that has an entitlements file
-        foreach (string config in proj.BuildConfigNames())
-        {
-            string val = proj.GetBuildPropertyForConfig(config, mainTargetGuid,
-                "CODE_SIGN_ENTITLEMENTS");
-            if (!string.IsNullOrEmpty(val)) { existingRelPath = val; break; }
-        }
+        // GetBuildProperty returns the value across all configs for this target
+        string existingRelPath = proj.GetBuildProperty(mainTargetGuid,
+            "CODE_SIGN_ENTITLEMENTS");
 
         string entitlementsPath;
         if (!string.IsNullOrEmpty(existingRelPath))

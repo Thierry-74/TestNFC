@@ -66,25 +66,51 @@ public static class NFCPostBuildProcessor
         plist.WriteToFile(plistPath);
 
         // ----------------------------------------------------------------
-        // 3. Entitlements — add NFC Tag Reading capability
+        // 3. Entitlements — inject NFC key into whichever file Xcode uses
         // ----------------------------------------------------------------
-        // Find or create entitlements file
-        string entitlementsFileName = "Unity-iPhone.entitlements";
-        string entitlementsPath     = Path.Combine(buildPath, entitlementsFileName);
+        // Re-read pbxproj to find the entitlements file already set by Xcode
+        proj.ReadFromFile(pbxPath);
 
-        var entitlements = new PlistDocument();
-        if (File.Exists(entitlementsPath))
+        // Xcode stores the path relative to the build root in CODE_SIGN_ENTITLEMENTS
+        string existingRelPath = proj.GetBuildPropertyForConfig(
+            proj.BuildConfigNames().GetEnumerator().Current ?? "Release",
+            mainTargetGuid, "CODE_SIGN_ENTITLEMENTS");
+
+        // Try all build configs to find the one that has an entitlements file
+        foreach (string config in proj.BuildConfigNames())
         {
-            entitlements.ReadFromFile(entitlementsPath);
+            string val = proj.GetBuildPropertyForConfig(config, mainTargetGuid,
+                "CODE_SIGN_ENTITLEMENTS");
+            if (!string.IsNullOrEmpty(val)) { existingRelPath = val; break; }
+        }
+
+        string entitlementsPath;
+        if (!string.IsNullOrEmpty(existingRelPath))
+        {
+            // Use the file Xcode already manages
+            entitlementsPath = Path.Combine(buildPath, existingRelPath);
+            Debug.Log($"[NFC PostBuild] Using existing entitlements: {existingRelPath}");
         }
         else
         {
-            entitlements.Create();
+            // No entitlements file yet — create one and register it
+            string entitlementsFileName = "Unity-iPhone/Unity-iPhone.entitlements";
+            entitlementsPath = Path.Combine(buildPath, entitlementsFileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(entitlementsPath));
+            proj.AddFile(entitlementsFileName, entitlementsFileName);
+            proj.SetBuildProperty(mainTargetGuid,
+                "CODE_SIGN_ENTITLEMENTS", entitlementsFileName);
+            proj.WriteToFile(pbxPath);
+            Debug.Log($"[NFC PostBuild] Created new entitlements: {entitlementsFileName}");
         }
 
-        PlistElementDict entDict = entitlements.root;
+        var entitlements = new PlistDocument();
+        if (File.Exists(entitlementsPath))
+            entitlements.ReadFromFile(entitlementsPath);
+        else
+            entitlements.Create();
 
-        // com.apple.developer.nfc.readersession.formats — required for NFCTagReaderSession
+        PlistElementDict entDict = entitlements.root;
         const string nfcKey = "com.apple.developer.nfc.readersession.formats";
         if (!entDict.values.ContainsKey(nfcKey))
         {
@@ -93,15 +119,11 @@ public static class NFCPostBuildProcessor
             formatsArray.AddString("TAG");
             Debug.Log("[NFC PostBuild] NFC entitlement added");
         }
-
+        else
+        {
+            Debug.Log("[NFC PostBuild] NFC entitlement already present");
+        }
         entitlements.WriteToFile(entitlementsPath);
-
-        // Link entitlements file in pbxproj
-        proj.ReadFromFile(pbxPath); // re-read after our first write
-        proj.AddFile(entitlementsFileName, entitlementsFileName);
-        proj.SetBuildProperty(mainTargetGuid,
-            "CODE_SIGN_ENTITLEMENTS", entitlementsFileName);
-        proj.WriteToFile(pbxPath);
 
         Debug.Log("[NFC PostBuild] Xcode project configured successfully.");
         Debug.Log("[NFC PostBuild] Remember to select your Team in Xcode Signing settings!");

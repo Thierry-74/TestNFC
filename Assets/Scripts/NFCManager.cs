@@ -25,6 +25,7 @@ public class NFCManager : MonoBehaviour
     public event Action<string>     OnError;
     public event Action             OnSessionStarted;
     public event Action             OnSessionEnded;
+    public event Action<int>        OnWriteSuccess;
 
     // ----------------------------------------------------------------
     // State
@@ -47,12 +48,14 @@ public class NFCManager : MonoBehaviour
     // ----------------------------------------------------------------
 #if UNITY_IOS && !UNITY_EDITOR
     [DllImport("__Internal")] private static extern void NFC_StartSession(string alertMessage);
+    [DllImport("__Internal")] private static extern void NFC_StartWriteSession(int value, string alertMessage);
     [DllImport("__Internal")] private static extern void NFC_StopSession(string reason);
     [DllImport("__Internal")] private static extern bool NFC_IsAvailable();
 #else
-    private static void NFC_StartSession(string _) { }
-    private static void NFC_StopSession(string _)  { }
-    private static bool NFC_IsAvailable()          => false;
+    private static void NFC_StartSession(string _)           { }
+    private static void NFC_StartWriteSession(int _, string __) { }
+    private static void NFC_StopSession(string _)            { }
+    private static bool NFC_IsAvailable()                    => false;
 #endif
 
     // ----------------------------------------------------------------
@@ -92,6 +95,25 @@ public class NFCManager : MonoBehaviour
         Debug.Log("[NFC] StartScan called (not iOS — simulating)");
         OnSessionStarted?.Invoke();
         SimulateTagDetection();
+#endif
+    }
+
+    /// <summary>Start an NFC write session to store a value (0-254) on the tag.</summary>
+    public void StartWrite(int value, string alertMessage = "Approchez le tag pour écrire")
+    {
+        if (IsScanning)
+        {
+            Debug.LogWarning("[NFC] Session already active");
+            return;
+        }
+        value = Mathf.Clamp(value, 0, 254);
+#if UNITY_IOS && !UNITY_EDITOR
+        NFC_StartWriteSession(value, alertMessage);
+#else
+        Debug.Log($"[NFC] StartWrite({value}) called (not iOS — simulating)");
+        OnSessionStarted?.Invoke();
+        _simulatedWriteValue = value;
+        Invoke(nameof(FireSimulatedWrite), 0.5f);
 #endif
     }
 
@@ -138,6 +160,18 @@ public class NFCManager : MonoBehaviour
         }
     }
 
+    // Called by native: write succeeded, message = value written as string
+    private void OnNFCWriteSuccess(string message)
+    {
+        IsScanning = false;
+        if (int.TryParse(message, out int value))
+        {
+            Debug.Log($"[NFC] Write success: {value}");
+            OnWriteSuccess?.Invoke(value);
+        }
+        OnSessionEnded?.Invoke();
+    }
+
     // Called by native: error occurred
     private void OnNFCError(string message)
     {
@@ -163,11 +197,10 @@ public class NFCManager : MonoBehaviour
     }
 
     private string _simulatedJson;
+    private int    _simulatedWriteValue;
 
-    private void FireSimulatedTag()
-    {
-        OnNFCTagDetected(_simulatedJson);
-    }
+    private void FireSimulatedTag()   => OnNFCTagDetected(_simulatedJson);
+    private void FireSimulatedWrite() => OnNFCWriteSuccess(_simulatedWriteValue.ToString());
 #endif
 }
 
@@ -187,11 +220,12 @@ public class NFCTagData
     public string BlockSize         { get; private set; }
     public string BlockCount        { get; private set; }
     public string MemoryBlocks      { get; private set; }  // ISO 15693
-    public string MemoryPages       { get; private set; }  // MiFare Ultralight
+    public string MemoryPages       { get; private set; }  // MiFare Ultralight pages 4-7
     public string MemoryBinary      { get; private set; }  // ISO 7816 READ BINARY
     public string MemoryNote        { get; private set; }
     public string StatusWord        { get; private set; }
     public string RawJson           { get; private set; }
+    public int    StoredValue       { get; private set; } = -1; // decoded int, -1 = absent
 
     public static NFCTagData FromJson(string json)
     {
@@ -206,10 +240,12 @@ public class NFCTagData
         tag.BlockSize       = dict.GetValueOrDefault("blockSize",        "");
         tag.BlockCount      = dict.GetValueOrDefault("blockCount",       "");
         tag.MemoryBlocks    = dict.GetValueOrDefault("memory_blocks",    "");
-        tag.MemoryPages     = dict.GetValueOrDefault("memory_pages_0_3","");
+        tag.MemoryPages     = dict.GetValueOrDefault("memory_pages_4_7","");
         tag.MemoryBinary    = dict.GetValueOrDefault("memory_block_0",   "");
         tag.MemoryNote      = dict.GetValueOrDefault("memory_note",      "");
         tag.StatusWord      = dict.GetValueOrDefault("sw",               "");
+        if (dict.TryGetValue("stored_value", out string sv) && int.TryParse(sv, out int parsed))
+            tag.StoredValue = parsed;
 
         return tag;
     }

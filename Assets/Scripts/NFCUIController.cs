@@ -10,12 +10,14 @@ using TMPro;
 public class NFCUIController : MonoBehaviour
 {
     [Header("UI References (auto-created if null)")]
-    [SerializeField] private Button  scanButton;
-    [SerializeField] private Button  stopButton;
-    [SerializeField] private TMP_Text statusLabel;
-    [SerializeField] private TMP_Text resultText;
-    [SerializeField] private TMP_Text uidLabel;
-    [SerializeField] private ScrollRect scrollRect;
+    [SerializeField] private Button         scanButton;
+    [SerializeField] private Button         stopButton;
+    [SerializeField] private Button         writeButton;
+    [SerializeField] private TMP_InputField valueInput;
+    [SerializeField] private TMP_Text       statusLabel;
+    [SerializeField] private TMP_Text       resultText;
+    [SerializeField] private TMP_Text       uidLabel;
+    [SerializeField] private ScrollRect     scrollRect;
 
     // Runtime UI root (only used when auto-created)
     private GameObject _uiRoot;
@@ -41,10 +43,11 @@ public class NFCUIController : MonoBehaviour
     void OnDestroy()
     {
         if (NFCManager.Instance == null) return;
-        NFCManager.Instance.OnTagDetected  -= HandleTagDetected;
-        NFCManager.Instance.OnError        -= HandleError;
+        NFCManager.Instance.OnTagDetected    -= HandleTagDetected;
+        NFCManager.Instance.OnError          -= HandleError;
         NFCManager.Instance.OnSessionStarted -= HandleSessionStarted;
-        NFCManager.Instance.OnSessionEnded -= HandleSessionEnded;
+        NFCManager.Instance.OnSessionEnded   -= HandleSessionEnded;
+        NFCManager.Instance.OnWriteSuccess   -= HandleWriteSuccess;
     }
 
     // ----------------------------------------------------------------
@@ -62,6 +65,19 @@ public class NFCUIController : MonoBehaviour
         NFCManager.Instance.StopScan("Annulé par l'utilisateur");
     }
 
+    private void OnWriteClicked()
+    {
+        string input = valueInput != null ? valueInput.text.Trim() : "0";
+        if (!int.TryParse(input, out int value) || value < 0 || value > 54)
+        {
+            UpdateStatus("Valeur invalide (0-54)", Color.red);
+            return;
+        }
+        resultText.text = "";
+        uidLabel.text   = "";
+        NFCManager.Instance.StartWrite(value);
+    }
+
     // ----------------------------------------------------------------
     // NFCManager event handlers
     // ----------------------------------------------------------------
@@ -71,19 +87,22 @@ public class NFCUIController : MonoBehaviour
         NFCManager.Instance.OnError          += HandleError;
         NFCManager.Instance.OnSessionStarted += HandleSessionStarted;
         NFCManager.Instance.OnSessionEnded   += HandleSessionEnded;
+        NFCManager.Instance.OnWriteSuccess   += HandleWriteSuccess;
     }
 
     private void HandleSessionStarted()
     {
-        scanButton.interactable = false;
-        stopButton.interactable = true;
-        UpdateStatus("Scan en cours...", Color.yellow);
+        scanButton.interactable  = false;
+        writeButton.interactable = false;
+        stopButton.interactable  = true;
+        UpdateStatus("Session en cours...", Color.yellow);
     }
 
     private void HandleSessionEnded()
     {
-        scanButton.interactable = true;
-        stopButton.interactable = false;
+        scanButton.interactable  = true;
+        writeButton.interactable = true;
+        stopButton.interactable  = false;
         if (string.IsNullOrEmpty(resultText.text))
             UpdateStatus("Session terminée", Color.grey);
     }
@@ -102,10 +121,20 @@ public class NFCUIController : MonoBehaviour
         if (scrollRect) scrollRect.normalizedPosition = new Vector2(0, 1);
     }
 
+    private void HandleWriteSuccess(int value)
+    {
+        scanButton.interactable  = true;
+        writeButton.interactable = true;
+        stopButton.interactable  = false;
+        UpdateStatus($"Valeur {value} écrite avec succès !", Color.green);
+        resultText.text = $"<b>Valeur écrite :</b> <color=#00FF88>{value}</color>\n<size=22>Page 4, octet 0 du NTAG213</size>";
+    }
+
     private void HandleError(string message)
     {
-        scanButton.interactable = true;
-        stopButton.interactable = false;
+        scanButton.interactable  = true;
+        writeButton.interactable = true;
+        stopButton.interactable  = false;
         UpdateStatus($"Erreur: {message}", Color.red);
     }
 
@@ -143,6 +172,9 @@ public class NFCUIController : MonoBehaviour
             if (!string.IsNullOrEmpty(tag.StatusWord))
                 sb.AppendLine($"<b>SW:</b> {tag.StatusWord}");
         }
+
+        if (tag.StoredValue >= 0)
+            sb.AppendLine($"\n<b>Valeur stockée :</b> <color=#00FF88><size=36>{tag.StoredValue}</size></color>");
 
         if (!string.IsNullOrEmpty(tag.MemoryNote))
             sb.AppendLine($"\n<color=#FFAA00>{tag.MemoryNote}</color>");
@@ -262,13 +294,57 @@ public class NFCUIController : MonoBehaviour
         resultText.richText    = true;
         resultText.margin      = new Vector4(10, 5, 10, 5);
 
-        // Buttons row
+        // Write section — input field + write button
+        var inputBg = CreatePanel(bg.transform, "InputBg",
+            new Vector2(0.05f, 0.19f), new Vector2(0.50f, 0.29f), new Color(0.15f, 0.15f, 0.15f));
+
+        var inputGo = new GameObject("ValueInput");
+        inputGo.transform.SetParent(bg.transform, false);
+        var inputRt = inputGo.AddComponent<RectTransform>();
+        inputRt.anchorMin = new Vector2(0.06f, 0.20f);
+        inputRt.anchorMax = new Vector2(0.49f, 0.28f);
+        inputRt.offsetMin = inputRt.offsetMax = Vector2.zero;
+        inputGo.AddComponent<Image>().color = new Color(0.2f, 0.2f, 0.2f);
+        valueInput = inputGo.AddComponent<TMP_InputField>();
+        valueInput.contentType   = TMP_InputField.ContentType.IntegerNumber;
+        valueInput.characterLimit = 2;
+        valueInput.text = "0";
+
+        var placeholder = new GameObject("Placeholder");
+        placeholder.transform.SetParent(inputGo.transform, false);
+        var phRt = placeholder.AddComponent<RectTransform>();
+        phRt.anchorMin = Vector2.zero; phRt.anchorMax = Vector2.one;
+        phRt.offsetMin = new Vector2(8, 0); phRt.offsetMax = Vector2.zero;
+        var phTmp = placeholder.AddComponent<TextMeshProUGUI>();
+        phTmp.text = "0-54"; phTmp.fontSize = 26; phTmp.color = Color.grey;
+        valueInput.placeholder = phTmp;
+
+        var textArea = new GameObject("TextArea");
+        textArea.transform.SetParent(inputGo.transform, false);
+        var taRt = textArea.AddComponent<RectTransform>();
+        taRt.anchorMin = Vector2.zero; taRt.anchorMax = Vector2.one;
+        taRt.offsetMin = new Vector2(8, 0); taRt.offsetMax = Vector2.zero;
+        textArea.AddComponent<RectMask2D>();
+        var inputTmp = textArea.AddComponent<TextMeshProUGUI>();
+        inputTmp.fontSize = 28; inputTmp.color = Color.white; inputTmp.alignment = TextAlignmentOptions.MidlineLeft;
+        valueInput.textViewport = taRt;
+        valueInput.textComponent = inputTmp;
+
+        var labelGo = CreateText(bg.transform, "WriteLabel", "Valeur (0-54) :",
+            new Vector2(0.05f, 0.29f), new Vector2(0.50f, 0.35f), 24);
+        labelGo.color = Color.grey;
+
+        writeButton = CreateButton(bg.transform, "WriteBtn", "Écrire sur tag",
+            new Vector2(0.52f, 0.19f), new Vector2(0.95f, 0.29f), new Color(0.2f, 0.7f, 0.4f));
+        writeButton.onClick.AddListener(OnWriteClicked);
+
+        // Scan / Stop buttons
         scanButton = CreateButton(bg.transform, "ScanBtn", "Scanner un tag NFC",
-            new Vector2(0.05f, 0.06f), new Vector2(0.55f, 0.18f), new Color(0.2f, 0.6f, 1f));
+            new Vector2(0.05f, 0.06f), new Vector2(0.55f, 0.17f), new Color(0.2f, 0.6f, 1f));
         scanButton.onClick.AddListener(OnScanClicked);
 
         stopButton = CreateButton(bg.transform, "StopBtn", "Arrêter",
-            new Vector2(0.60f, 0.06f), new Vector2(0.95f, 0.18f), new Color(0.8f, 0.2f, 0.2f));
+            new Vector2(0.60f, 0.06f), new Vector2(0.95f, 0.17f), new Color(0.8f, 0.2f, 0.2f));
         stopButton.onClick.AddListener(OnStopClicked);
     }
 

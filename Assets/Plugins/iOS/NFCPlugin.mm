@@ -33,8 +33,11 @@ API_AVAILABLE(ios(13.0))
 @interface NFCPluginController : NSObject <NFCTagReaderSessionDelegate>
 @property (nonatomic, strong) NFCTagReaderSession* session;
 @property (nonatomic, strong) NSString* alertMessage;
+@property (nonatomic) BOOL    writeMode;
+@property (nonatomic) NSInteger writeValue;
 + (instancetype)shared;
 - (void)startSession:(NSString*)alertMessage;
+- (void)startWriteSession:(NSString*)alertMessage value:(NSInteger)value;
 - (void)stopSession:(NSString*)reason;
 @end
 
@@ -45,6 +48,13 @@ API_AVAILABLE(ios(13.0))
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{ instance = [[NFCPluginController alloc] init]; });
     return instance;
+}
+
+- (void)startWriteSession:(NSString*)alertMessage value:(NSInteger)value {
+    self.writeMode  = YES;
+    self.writeValue = value;
+    NSString* msg = alertMessage ?: @"Approchez le tag pour écrire";
+    [self startSession:msg];
 }
 
 - (void)startSession:(NSString*)alertMessage {
@@ -112,7 +122,11 @@ API_AVAILABLE(ios(13.0))
             UnitySendMessage(kUnityCallbackObject, "OnNFCError", msg.UTF8String);
             return;
         }
-        [self processTag:tag session:session];
+        if (self.writeMode) {
+            [self writeValueToTag:tag session:session];
+        } else {
+            [self processTag:tag session:session];
+        }
     }];
 }
 
@@ -258,26 +272,74 @@ API_AVAILABLE(ios(13.0))
 }
 
 // ------------------------------------------------------------
-// MiFare — read page 0 (NTAG/Ultralight) or block 0
+// MiFare — read header pages (0-3) then user data page 4
 // ------------------------------------------------------------
 - (void)readMiFareMemory:(id<NFCMiFareTag>)tag
                    info:(NSMutableDictionary*)info
                 session:(NFCTagReaderSession*)session {
-    // MiFare Ultralight / NTAG: CMD=0x30 PAGE=0x00 reads 4 pages (16 bytes)
     if (tag.mifareFamily == NFCMiFareUltralight) {
-        NSData* readCmd = [NSData dataWithBytes:"\x30\x00" length:2];
-        [tag sendMiFareCommand:readCmd
+        // READ from page 4 returns pages 4-7 (16 bytes) — first user data
+        uint8_t readUser[2] = {0x30, 0x04};
+        NSData* readUserCmd = [NSData dataWithBytes:readUser length:2];
+        [tag sendMiFareCommand:readUserCmd
              completionHandler:^(NSData* response, NSError* error) {
-            if (!error && response.length > 0) {
-                info[@"memory_pages_0_3"] = DataToHexString(response);
+            if (!error && response.length >= 1) {
+                info[@"memory_pages_4_7"] = DataToHexString(response);
+                // Decode stored int from first byte of page 4
+                uint8_t storedValue = ((const uint8_t*)response.bytes)[0];
+                info[@"stored_value"] = @(storedValue).stringValue;
             }
             [self sendTagInfo:info session:session];
         }];
     } else {
-        // For MiFare Classic we can't easily authenticate without keys
-        // Just return UID
         info[@"memory_note"] = @"MiFare Classic: authentication required to read memory";
         [self sendTagInfo:info session:session];
+    }
+}
+
+// ------------------------------------------------------------
+// MiFare — write int value (0-254) to page 4, byte 0
+// ------------------------------------------------------------
+- (void)writeValueToTag:(id<NFCTag>)tag session:(NFCTagReaderSession*)session {
+    if (@available(iOS 13.0, *)) {
+        if (![tag conformsToProtocol:@protocol(NFCMiFareTag)]) {
+            [session invalidateSessionWithErrorMessage:@"Tag incompatible (MiFare requis)"];
+            UnitySendMessage(kUnityCallbackObject, "OnNFCError", "Tag is not MiFare");
+            self.writeMode = NO;
+            return;
+        }
+
+        id<NFCMiFareTag> mifareTag = [tag asNFCMiFareTag];
+        if (mifareTag.mifareFamily != NFCMiFareUltralight) {
+            [session invalidateSessionWithErrorMessage:@"Tag incompatible (NTAG requis)"];
+            UnitySendMessage(kUnityCallbackObject, "OnNFCError", "Tag is not NTAG/Ultralight");
+            self.writeMode = NO;
+            return;
+        }
+
+        // MiFare Ultralight WRITE: CMD=0xA2  PAGE=0x04  DATA[4]
+        uint8_t cmd[6] = {0xA2, 0x04, (uint8_t)self.writeValue, 0x00, 0x00, 0x00};
+        NSData* writeCmd = [NSData dataWithBytes:cmd length:6];
+
+        [mifareTag sendMiFareCommand:writeCmd
+                   completionHandler:^(NSData* response, NSError* error) {
+            self.writeMode = NO;
+            if (error) {
+                NSString* msg = [NSString stringWithFormat:@"%@ (code %ld)",
+                                 error.localizedDescription, (long)error.code];
+                [session invalidateSessionWithErrorMessage:@"Erreur d'écriture"];
+                UnitySendMessage(kUnityCallbackObject, "OnNFCError", msg.UTF8String);
+            } else {
+                session.alertMessage = @"Écriture réussie ✓";
+                NSString* result = [NSString stringWithFormat:@"%ld", (long)self.writeValue];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    [session invalidateSession];
+                    self.session = nil;
+                });
+                UnitySendMessage(kUnityCallbackObject, "OnNFCWriteSuccess", result.UTF8String);
+            }
+        }];
     }
 }
 
@@ -328,6 +390,17 @@ void NFC_StartSession(const char* alertMessage) {
             ? [NSString stringWithUTF8String:alertMessage]
             : @"Approchez un tag NFC";
         [[NFCPluginController shared] startSession:msg];
+    } else {
+        UnitySendMessage(kUnityCallbackObject, "OnNFCError", "iOS 13+ required");
+    }
+}
+
+void NFC_StartWriteSession(int value, const char* alertMessage) {
+    if (@available(iOS 13.0, *)) {
+        NSString* msg = alertMessage
+            ? [NSString stringWithUTF8String:alertMessage]
+            : @"Approchez le tag pour écrire";
+        [[NFCPluginController shared] startWriteSession:msg value:value];
     } else {
         UnitySendMessage(kUnityCallbackObject, "OnNFCError", "iOS 13+ required");
     }

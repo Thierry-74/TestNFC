@@ -3,7 +3,7 @@
 //   1. Adds CoreNFC.framework
 //   2. Adds NFCReaderUsageDescription to Info.plist
 //   3. Adds NFC Tag Reading entitlement (com.apple.developer.nfc.readersession.formats)
-//   4. Sets deployment target to iOS 13 minimum
+//   4. Sets deployment target to iOS 15.0 minimum (required by Unity 6)
 //   5. Enables NFC capability in entitlements
 
 #if UNITY_EDITOR
@@ -41,12 +41,12 @@ public static class NFCPostBuildProcessor
         proj.AddFrameworkToProject(mainTargetGuid,  "CoreNFC.framework", false);
         proj.AddFrameworkToProject(frameworkTarget, "CoreNFC.framework", false);
 
-        // iOS 13 minimum deployment target
-        proj.SetBuildProperty(mainTargetGuid,  "IPHONEOS_DEPLOYMENT_TARGET", "13.0");
-        proj.SetBuildProperty(frameworkTarget, "IPHONEOS_DEPLOYMENT_TARGET", "13.0");
+        // iOS 15.0 minimum — required by Unity 6 (CoreNFC available since iOS 13)
+        proj.SetBuildProperty(mainTargetGuid,  "IPHONEOS_DEPLOYMENT_TARGET", "15.0");
+        proj.SetBuildProperty(frameworkTarget, "IPHONEOS_DEPLOYMENT_TARGET", "15.0");
 
         proj.WriteToFile(pbxPath);
-        Debug.Log("[NFC PostBuild] CoreNFC.framework added, deployment target set to 13.0");
+        Debug.Log("[NFC PostBuild] CoreNFC.framework added, deployment target set to 15.0");
 
         // ----------------------------------------------------------------
         // 2. Info.plist — add NFCReaderUsageDescription

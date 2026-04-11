@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using TMPro;
 
 /// <summary>
@@ -182,6 +183,19 @@ public class NFCUIController : MonoBehaviour
     // ----------------------------------------------------------------
     private void BuildUI()
     {
+        // EventSystem — required for all UI interaction (touch/click)
+        if (FindFirstObjectByType<EventSystem>() == null)
+        {
+            var esGo = new GameObject("EventSystem");
+            esGo.AddComponent<EventSystem>();
+            // Use InputSystemUIInputModule if available, fallback to StandaloneInputModule
+#if ENABLE_INPUT_SYSTEM
+            esGo.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+#else
+            esGo.AddComponent<StandaloneInputModule>();
+#endif
+        }
+
         // Canvas
         var canvasGo = new GameObject("NFCCanvas");
         var canvas   = canvasGo.AddComponent<Canvas>();

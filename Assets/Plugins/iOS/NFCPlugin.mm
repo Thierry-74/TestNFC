@@ -214,19 +214,20 @@ API_AVAILABLE(ios(13.0))
                      info:(NSMutableDictionary*)info
                   session:(NFCTagReaderSession*)session {
     // Get system info first to know block count / block size
-    [tag getSystemInfoWithRequestFlags:(NFCISO15693RequestFlagHighDataRate | NFCISO15693RequestFlagAddress)
-                     completionHandler:^(NSInteger dsfid, NSInteger afi,
-                                        NSInteger blockSize, NSInteger blockCount,
-                                        NSInteger icReference, NSError* error) {
-        if (!error) {
-            info[@"blockSize"] = @(blockSize + 1).stringValue;
-            info[@"blockCount"] = @(blockCount + 1).stringValue;
-            info[@"dsfid"] = [NSString stringWithFormat:@"%02lX", (long)dsfid];
-            info[@"afi"] = [NSString stringWithFormat:@"%02lX", (long)afi];
+    // iOS 14+: getSystemInfoWithRequestFlag (singular) with NFCISO15693SystemInfo object
+    [tag getSystemInfoWithRequestFlag:(NFCISO15693RequestFlagHighDataRate | NFCISO15693RequestFlagAddress)
+                    completionHandler:^(NFCISO15693SystemInfo* _Nullable systemInfo, NSError* error) {
+        NSInteger blockCount = 0;
+        if (!error && systemInfo) {
+            blockCount = systemInfo.totalBlocks;
+            info[@"blockSize"]  = @(systemInfo.blockSize).stringValue;
+            info[@"blockCount"] = @(systemInfo.totalBlocks).stringValue;
+            info[@"dsfid"] = [NSString stringWithFormat:@"%02lX", (long)systemInfo.dsfid];
+            info[@"afi"]   = [NSString stringWithFormat:@"%02lX", (long)systemInfo.afi];
         }
 
         // Read first 4 blocks (or fewer if less available)
-        NSInteger blocksToRead = MIN(4, blockCount + 1);
+        NSInteger blocksToRead = MIN(4, blockCount);
         NSMutableArray* blockData = [NSMutableArray array];
         __block NSInteger remaining = blocksToRead;
 
@@ -263,7 +264,7 @@ API_AVAILABLE(ios(13.0))
                    info:(NSMutableDictionary*)info
                 session:(NFCTagReaderSession*)session {
     // MiFare Ultralight / NTAG: CMD=0x30 PAGE=0x00 reads 4 pages (16 bytes)
-    if (tag.mifareFamily == NFCMiFareFamilyUltralight) {
+    if (tag.mifareFamily == NFCMiFareUltralight) {
         NSData* readCmd = [NSData dataWithBytes:"\x30\x00" length:2];
         [tag sendMiFareCommand:readCmd
              completionHandler:^(NSData* response, NSError* error) {
@@ -306,11 +307,11 @@ API_AVAILABLE(ios(13.0))
 // ------------------------------------------------------------
 - (NSString*)mifareTypeString:(NFCMiFareFamily)family {
     switch (family) {
-        case NFCMiFareFamilyUnknown:    return @"MiFare_Unknown";
-        case NFCMiFareFamilyUltralight: return @"MiFare_Ultralight_NTAG";
-        case NFCMiFareFamilyPlus:       return @"MiFare_Plus";
-        case NFCMiFareFamilyDesFire:    return @"MiFare_DESFire";
-        default:                        return @"MiFare";
+        case NFCMiFareUnknown:    return @"MiFare_Unknown";
+        case NFCMiFareUltralight: return @"MiFare_Ultralight_NTAG";
+        case NFCMiFarePlus:       return @"MiFare_Plus";
+        case NFCMiFareDESFire:    return @"MiFare_DESFire";
+        default:                  return @"MiFare";
     }
 }
 

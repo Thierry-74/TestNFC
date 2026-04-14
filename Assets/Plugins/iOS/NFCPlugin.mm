@@ -332,11 +332,8 @@ API_AVAILABLE(ios(13.0))
             } else {
                 session.alertMessage = @"Écriture réussie ✓";
                 NSString* result = [NSString stringWithFormat:@"%ld", (long)self.writeValue];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
-                               dispatch_get_main_queue(), ^{
-                    [session invalidateSession];
-                    self.session = nil;
-                });
+                [session invalidateSession];
+                self.session = nil;
                 UnitySendMessage(kUnityCallbackObject, "OnNFCWriteSuccess", result.UTF8String);
             }
         }];
@@ -355,13 +352,11 @@ API_AVAILABLE(ios(13.0))
         ? [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding]
         : [NSString stringWithFormat:@"{\"error\":\"%@\"}", jsonError.localizedDescription];
 
+    // Invalidate immediately — sheet dismisses as fast as iOS allows (~0.3s minimum)
+    session.alertMessage = @"✓";
+    [session invalidateSession];
+    self.session = nil;
     UnitySendMessage(kUnityCallbackObject, "OnNFCTagDetected", jsonStr.UTF8String);
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [session invalidateSession];
-        self.session = nil;
-    });
 }
 
 // ------------------------------------------------------------

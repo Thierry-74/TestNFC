@@ -57,7 +57,7 @@ public class NFCUIController : MonoBehaviour
     {
         resultText.text = "";
         uidLabel.text   = "";
-        NFCManager.Instance.StartScan("Approchez votre tag NFC");
+        NFCManager.Instance.StartScan(" votre carte");
     }
 
     private void OnStopClicked()
@@ -112,7 +112,7 @@ public class NFCUIController : MonoBehaviour
         scanButton.interactable = true;
         stopButton.interactable = false;
 
-        UpdateStatus("Tag détecté !", Color.green);
+        UpdateStatus("Carte détectée !", Color.green);
         uidLabel.text = $"<b>UID:</b> {tag.UID}";
         resultText.text = FormatTagResult(tag);
 
@@ -130,7 +130,7 @@ public class NFCUIController : MonoBehaviour
         if (CardDeck.TryGet(value, out var card))
         {
             UpdateStatus("Écriture réussie !", Color.green);
-            resultText.text = $"<b>Écrit sur le tag :</b>\n" +
+            resultText.text = $"<b>Écrit sur la carte :</b>\n" +
                               $"<color={card.Color}><size=52><b>{card.Rank} {card.Symbol}</b></size>\n" +
                               $"<size=28>{card.Suit}</size></color>\n" +
                               $"<size=20><color=#888888>Index {value} — Page 4 NTAG213</color></size>";
@@ -138,7 +138,7 @@ public class NFCUIController : MonoBehaviour
         else
         {
             UpdateStatus($"Index {value} écrit", Color.green);
-            resultText.text = $"<b>Index {value}</b> écrit sur le tag.";
+            resultText.text = $"<b>Index {value}</b> écrit sur la carte";
         }
     }
 
@@ -196,7 +196,7 @@ public class NFCUIController : MonoBehaviour
         {
             sb.AppendLine($"\n<b>Index :</b> {tag.StoredValue}");
             if (CardDeck.TryGet(tag.StoredValue, out var card))
-                sb.AppendLine($"<color={card.Color}><size=52><b>{card.Rank} {card.Symbol}</b></size>\n<size=28>{card.Suit}</size></color>");
+                sb.AppendLine($"<color={card.Color}><size=80><b>{card.Rank} {card.Symbol}</b></size>\n<size=80>{card.Suit}</size></color>");
             else
                 sb.AppendLine($"<color=#FFAA00>Index hors tableau (0-31)</color>");
         }
@@ -268,7 +268,7 @@ public class NFCUIController : MonoBehaviour
             new Vector2(0, 0), new Vector2(1, 1), Color.black);
 
         // Title
-        var title = CreateText(bg.transform, "Title", "Test NFC",
+        var title = CreateText(bg.transform, "Title", "Test cartes intelligentes",
             new Vector2(0.05f, 0.90f), new Vector2(0.95f, 0.98f), 48, FontStyles.Bold);
         title.color = Color.cyan;
 
@@ -360,12 +360,12 @@ public class NFCUIController : MonoBehaviour
             new Vector2(0.05f, 0.29f), new Vector2(0.50f, 0.35f), 24);
         labelGo.color = Color.grey;
 
-        writeButton = CreateButton(bg.transform, "WriteBtn", "Écrire sur tag",
+        writeButton = CreateButton(bg.transform, "WriteBtn", "Écrire sur carte",
             new Vector2(0.52f, 0.19f), new Vector2(0.95f, 0.29f), new Color(0.2f, 0.7f, 0.4f));
         writeButton.onClick.AddListener(OnWriteClicked);
 
         // Scan / Stop buttons
-        scanButton = CreateButton(bg.transform, "ScanBtn", "Scanner un tag NFC",
+        scanButton = CreateButton(bg.transform, "ScanBtn", "Scanner une carte",
             new Vector2(0.05f, 0.06f), new Vector2(0.55f, 0.17f), new Color(0.2f, 0.6f, 1f));
         scanButton.onClick.AddListener(OnScanClicked);
 

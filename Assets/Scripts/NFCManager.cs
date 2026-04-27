@@ -81,7 +81,7 @@ public class NFCManager : MonoBehaviour
 
     /// <summary>Start an NFC scanning session.</summary>
     /// <param name="alertMessage">Message shown in the iOS NFC sheet.</param>
-    public void StartScan(string alertMessage = "Approchez un tag NFC")
+    public void StartScan(string alertMessage = "Approchez une carte")
     {
         if (IsScanning)
         {
@@ -99,7 +99,7 @@ public class NFCManager : MonoBehaviour
     }
 
     /// <summary>Start an NFC write session to store a value (0-254) on the tag.</summary>
-    public void StartWrite(int value, string alertMessage = "Approchez le tag pour écrire")
+    public void StartWrite(int value, string alertMessage = "Approchez une carte pour écrire")
     {
         if (IsScanning)
         {
@@ -147,7 +147,7 @@ public class NFCManager : MonoBehaviour
     private void OnNFCTagDetected(string json)
     {
         IsScanning = false;
-        Debug.Log($"[NFC] Tag detected: {json}");
+        Debug.Log($"[NFC]  Carte détectée: {json}");
         try
         {
             NFCTagData data = NFCTagData.FromJson(json);

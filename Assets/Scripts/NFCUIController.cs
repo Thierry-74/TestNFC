@@ -268,7 +268,7 @@ public class NFCUIController : MonoBehaviour
             new Vector2(0, 0), new Vector2(1, 1), Color.black);
 
         // Title
-        var title = CreateText(bg.transform, "Title", "Test cartes intelligentes",
+        var title = CreateText(bg.transform, "Title", "\nTest cartes intelligentes",
             new Vector2(0.05f, 0.90f), new Vector2(0.95f, 0.98f), 48, FontStyles.Bold);
         title.color = Color.cyan;
 

@@ -113,7 +113,7 @@ public class NFCManager : MonoBehaviour
         Debug.Log($"[NFC] StartWrite({value}) called (not iOS — simulating)");
         OnSessionStarted?.Invoke();
         _simulatedWriteValue = value;
-        Invoke(nameof(FireSimulatedWrite), 0.5f);
+        OnNFCWriteSuccess(_simulatedWriteValue.ToString());
 #endif
     }
 
@@ -186,21 +186,15 @@ public class NFCManager : MonoBehaviour
 #if UNITY_EDITOR
     private void SimulateTagDetection()
     {
-        // Simulate a fake NTAG215 tag for editor testing
         string fakeJson = "{" +
             "\"type\":\"MiFare_Ultralight_NTAG\"," +
             "\"uid\":\"04:AB:CD:EF:12:34:56\"," +
             "\"memory_pages_0_3\":\"04:AB:CD:00:EF:12:34:80:01:00:00:00:00:00:00:00\"" +
         "}";
-        Invoke(nameof(FireSimulatedTag), 0.5f);
-        _simulatedJson = fakeJson;
+        OnNFCTagDetected(fakeJson);
     }
 
-    private string _simulatedJson;
-    private int    _simulatedWriteValue;
-
-    private void FireSimulatedTag()   => OnNFCTagDetected(_simulatedJson);
-    private void FireSimulatedWrite() => OnNFCWriteSuccess(_simulatedWriteValue.ToString());
+    private int _simulatedWriteValue;
 #endif
 }
 

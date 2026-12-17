@@ -13,6 +13,7 @@ public class NFCUIController : MonoBehaviour
     [SerializeField] private Button         scanButton;
     [SerializeField] private Button         stopButton;
     [SerializeField] private Button         writeButton;
+    [SerializeField] private Button         playButton;
     [SerializeField] private TMP_InputField valueInput;
     [SerializeField] private TMP_Text       statusLabel;
     [SerializeField] private TMP_Text       resultText;
@@ -21,6 +22,9 @@ public class NFCUIController : MonoBehaviour
 
     // Runtime UI root (only used when auto-created)
     private GameObject _uiRoot;
+
+    // Simulation de tour de table (bouton JOUER)
+    private TableTurnController _table;
 
     // ----------------------------------------------------------------
     void Start()
@@ -57,7 +61,14 @@ public class NFCUIController : MonoBehaviour
     {
         resultText.text = "";
         uidLabel.text   = "";
-        NFCManager.Instance.StartScan(" votre carte");
+        NFCManager.Instance.StartScan("Approchez votre carte");
+    }
+
+    private void OnPlayClicked()
+    {
+        if (_table == null)
+            _table = new GameObject("TableTurnController").AddComponent<TableTurnController>();
+        _table.Begin();
     }
 
     private void OnStopClicked()
@@ -94,6 +105,7 @@ public class NFCUIController : MonoBehaviour
     {
         scanButton.interactable  = false;
         writeButton.interactable = false;
+        playButton.interactable  = false;
         stopButton.interactable  = true;
         UpdateStatus("Session en cours...", Color.yellow);
     }
@@ -102,6 +114,7 @@ public class NFCUIController : MonoBehaviour
     {
         scanButton.interactable  = true;
         writeButton.interactable = true;
+        playButton.interactable  = true;
         stopButton.interactable  = false;
         if (string.IsNullOrEmpty(resultText.text))
             UpdateStatus("Session terminée", Color.grey);
@@ -109,6 +122,7 @@ public class NFCUIController : MonoBehaviour
 
     private void HandleTagDetected(NFCTagData tag)
     {
+        if (NFCManager.Instance.IsContinuous) return; // lecture gérée par le tour de table
         scanButton.interactable = true;
         stopButton.interactable = false;
 
@@ -125,6 +139,7 @@ public class NFCUIController : MonoBehaviour
     {
         scanButton.interactable  = true;
         writeButton.interactable = true;
+        playButton.interactable  = true;
         stopButton.interactable  = false;
 
         if (CardDeck.TryGet(value, out var card))
@@ -153,6 +168,7 @@ public class NFCUIController : MonoBehaviour
     {
         scanButton.interactable  = true;
         writeButton.interactable = true;
+        playButton.interactable  = true;
         stopButton.interactable  = false;
         UpdateStatus($"Erreur: {message}", Color.red);
     }
@@ -364,13 +380,17 @@ public class NFCUIController : MonoBehaviour
             new Vector2(0.52f, 0.19f), new Vector2(0.95f, 0.29f), new Color(0.2f, 0.7f, 0.4f));
         writeButton.onClick.AddListener(OnWriteClicked);
 
-        // Scan / Stop buttons
+        // Scan / Play / Stop buttons
         scanButton = CreateButton(bg.transform, "ScanBtn", "Scanner une carte",
-            new Vector2(0.05f, 0.06f), new Vector2(0.55f, 0.17f), new Color(0.2f, 0.6f, 1f));
+            new Vector2(0.05f, 0.06f), new Vector2(0.38f, 0.17f), new Color(0.2f, 0.6f, 1f));
         scanButton.onClick.AddListener(OnScanClicked);
 
+        playButton = CreateButton(bg.transform, "PlayBtn", "JOUER",
+            new Vector2(0.40f, 0.06f), new Vector2(0.66f, 0.17f), new Color(0.95f, 0.6f, 0.1f));
+        playButton.onClick.AddListener(OnPlayClicked);
+
         stopButton = CreateButton(bg.transform, "StopBtn", "Arrêter",
-            new Vector2(0.60f, 0.06f), new Vector2(0.95f, 0.17f), new Color(0.8f, 0.2f, 0.2f));
+            new Vector2(0.68f, 0.06f), new Vector2(0.95f, 0.17f), new Color(0.8f, 0.2f, 0.2f));
         stopButton.onClick.AddListener(OnStopClicked);
     }
 

@@ -3,10 +3,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using System.Runtime.InteropServices;
 
-#if UNITY_IOS && !UNITY_EDITOR
-using System.Runtime.InteropServices;
-#endif
-
 /// <summary>
 /// NFC Manager — singleton Unity-side interface to the native iOS CoreNFC plugin.
 /// Attach this to a GameObject named exactly "NFCManager" in your scene.
@@ -26,11 +22,14 @@ public class NFCManager : MonoBehaviour
     public event Action             OnSessionStarted;
     public event Action             OnSessionEnded;
     public event Action<int>        OnWriteSuccess;
+    /// <summary>Continuous session closed by iOS after its ~60 s limit (restart it to go on).</summary>
+    public event Action             OnSessionTimedOut;
 
     // ----------------------------------------------------------------
     // State
     // ----------------------------------------------------------------
     public bool IsScanning { get; private set; }
+    public bool IsContinuous { get; private set; }
     public bool IsAvailable
     {
         get
@@ -51,11 +50,17 @@ public class NFCManager : MonoBehaviour
     [DllImport("__Internal")] private static extern void NFC_StartWriteSession(int value, string alertMessage);
     [DllImport("__Internal")] private static extern void NFC_StopSession(string reason);
     [DllImport("__Internal")] private static extern bool NFC_IsAvailable();
+    [DllImport("__Internal")] private static extern void NFC_StartContinuousSession(string alertMessage);
+    [DllImport("__Internal")] private static extern void NFC_SetAlertMessage(string alertMessage);
+    [DllImport("__Internal")] private static extern void NFC_Feedback(int kind);
 #else
     private static void NFC_StartSession(string _)           { }
     private static void NFC_StartWriteSession(int _, string __) { }
     private static void NFC_StopSession(string _)            { }
     private static bool NFC_IsAvailable()                    => false;
+    private static void NFC_StartContinuousSession(string _) { }
+    private static void NFC_SetAlertMessage(string _)        { }
+    private static void NFC_Feedback(int _)                  { }
 #endif
 
     // ----------------------------------------------------------------
@@ -112,15 +117,66 @@ public class NFCManager : MonoBehaviour
 #else
         Debug.Log($"[NFC] StartWrite({value}) called (not iOS — simulating)");
         OnSessionStarted?.Invoke();
-        _simulatedWriteValue = value;
-        OnNFCWriteSuccess(_simulatedWriteValue.ToString());
+        OnNFCWriteSuccess(value.ToString());
+#endif
+    }
+
+    /// <summary>
+    /// Start a continuous reading session: the iOS sheet stays open and every new
+    /// card fires OnTagDetected, until StopScan() or the ~60 s iOS limit (OnSessionTimedOut).
+    /// The same card read twice in a row is ignored by the native side.
+    /// </summary>
+    public void StartContinuousScan(string alertMessage)
+    {
+        if (IsScanning)
+        {
+            Debug.LogWarning("[NFC] Session already active");
+            return;
+        }
+        IsContinuous = true;
+#if UNITY_IOS && !UNITY_EDITOR
+        NFC_StartContinuousSession(alertMessage);
+#else
+        Debug.Log("[NFC] StartContinuousScan called (not iOS — simulating)");
+        IsScanning = true;
+        OnSessionStarted?.Invoke();
+        _simulationRoutine = StartCoroutine(SimulateContinuousReads());
+#endif
+    }
+
+    /// <summary>Change the text shown in the iOS NFC sheet while a session is open.</summary>
+    public void SetAlertMessage(string alertMessage)
+    {
+        NFC_SetAlertMessage(alertMessage);
+    }
+
+    /// <summary>
+    /// Sound + vibration via iOS system sounds (they play even while the NFC sheet is open).
+    /// Returns false when not on iOS (the caller then plays its own sound).
+    /// </summary>
+    public bool Feedback(bool success)
+    {
+#if UNITY_IOS && !UNITY_EDITOR
+        NFC_Feedback(success ? 0 : 1);
+        return true;
+#else
+        return false;
 #endif
     }
 
     /// <summary>Manually stop the current session.</summary>
     public void StopScan(string reason = "")
     {
+#if UNITY_IOS && !UNITY_EDITOR
         NFC_StopSession(reason);
+#else
+        if (_simulationRoutine != null)
+        {
+            StopCoroutine(_simulationRoutine);
+            _simulationRoutine = null;
+            OnNFCSessionEnded("cancel");
+        }
+#endif
     }
 
     // ----------------------------------------------------------------
@@ -136,18 +192,24 @@ public class NFCManager : MonoBehaviour
     }
 
     // Called by native: session ended normally
-    private void OnNFCSessionEnded(string _)
+    // reason: "timeout", "cancel" or ""
+    private void OnNFCSessionEnded(string reason)
     {
-        IsScanning = false;
-        Debug.Log("[NFC] Session ended");
-        OnSessionEnded?.Invoke();
+        bool wasContinuous = IsContinuous;
+        IsScanning   = false;
+        IsContinuous = false;
+        Debug.Log($"[NFC] Session ended ({reason})");
+        if (wasContinuous && reason == "timeout")
+            OnSessionTimedOut?.Invoke();
+        else
+            OnSessionEnded?.Invoke();
     }
 
     // Called by native: tag detected, payload is a JSON string
     private void OnNFCTagDetected(string json)
     {
-        IsScanning = false;
-        Debug.Log($"[NFC]  Carte détectée: {json}");
+        if (!IsContinuous) IsScanning = false;
+        Debug.Log($"[NFC] Carte détectée: {json}");
         try
         {
             NFCTagData data = NFCTagData.FromJson(json);
@@ -175,15 +237,16 @@ public class NFCManager : MonoBehaviour
     // Called by native: error occurred
     private void OnNFCError(string message)
     {
-        IsScanning = false;
+        IsScanning   = false;
+        IsContinuous = false;
         Debug.LogError($"[NFC] Error: {message}");
         OnError?.Invoke(message);
     }
 
     // ----------------------------------------------------------------
-    // Editor simulation
+    // Simulation (editor and non-iOS builds)
     // ----------------------------------------------------------------
-#if UNITY_EDITOR
+#if !(UNITY_IOS && !UNITY_EDITOR)
     private void SimulateTagDetection()
     {
         string fakeJson = "{" +
@@ -194,7 +257,29 @@ public class NFCManager : MonoBehaviour
         OnNFCTagDetected(fakeJson);
     }
 
-    private int _simulatedWriteValue;
+    private Coroutine _simulationRoutine;
+
+    // Simulates a shuffled deck read card by card every 0.6-1.5 s,
+    // with now and then a card played twice (to test the duplicate handling)
+    private System.Collections.IEnumerator SimulateContinuousReads()
+    {
+        var deck = new List<int>();
+        for (int i = 0; i < 32; i++) deck.Insert(UnityEngine.Random.Range(0, deck.Count + 1), i);
+        int next = 0;
+        while (true)
+        {
+            yield return new WaitForSeconds(UnityEngine.Random.Range(0.6f, 1.5f));
+            int value = (next > 0 && UnityEngine.Random.value < 0.1f)
+                ? deck[UnityEngine.Random.Range(0, next)]
+                : deck[next++ % 32];
+            string json = "{" +
+                "\"type\":\"MiFare_Ultralight_NTAG\"," +
+                $"\"uid\":\"SIM:{value:X2}\"," +
+                $"\"stored_value\":\"{value}\"" +
+            "}";
+            OnNFCTagDetected(json);
+        }
+    }
 #endif
 }
 
